@@ -54,6 +54,9 @@ jobs:
           if ! grep -q "ndkVersion" "$APP_GRADLE"; then
             sed -i "10i\\    ndkVersion = \"$NDK_VER\"" "$APP_GRADLE"
           fi
+          sed -i 's/applicationId = "com.v2ray.ang"/applicationId = "com.v2ray.ang.odin"/g' "$APP_GRADLE"
+          STRINGS_FILE="$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/res/values/strings.xml"
+          sed -i 's/<string name="app_name">v2rayNG<\/string>/<string name="app_name">Odin v2rayNG<\/string>/g' "$STRINGS_FILE"
 
           if [ -f "$GITHUB_WORKSPACE/base-repo/compile-hevtun.sh" ]; then
             cd "$GITHUB_WORKSPACE/base-repo"
