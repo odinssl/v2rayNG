@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +65,7 @@ import com.v2ray.ang.ui.mobile.compose.colorPing
 import com.v2ray.ang.ui.mobile.compose.colorPingRed
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.ui.mobile.main.MainAction
+import com.v2ray.ang.util.RealSpeedtestUtil
 import com.v2ray.ang.vm.MainViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
@@ -381,10 +383,18 @@ private fun ServerListItem(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
-    val testResult = if (row.testDelayMillis == 0L) {
+    val context = LocalContext.current
+    val realSpeedMap by RealSpeedtestUtil.resultsFlow.collectAsStateWithLifecycle()
+    val realSpeedText = realSpeedMap[row.guid]
+    val testResult = realSpeedText ?: if (row.testDelayMillis == 0L) {
         ""
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
+    }
+    val isResultError = if (realSpeedText != null) {
+        realSpeedText.startsWith("FAILED") || realSpeedText.contains("Stalled")
+    } else {
+        row.testDelayMillis < 0L
     }
     val selectedStateDescription = if (isSelected) {
         stringResource(R.string.acc_selected_server)
@@ -437,6 +447,13 @@ private fun ServerListItem(
                         )
                     }
                 } else {
+                    IconButton(onClick = { RealSpeedtestUtil.testSingleAsync(context, row.guid) }, Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_refresh_24dp),
+                            stringResource(R.string.acc_real_speedtest),
+                            Modifier.size(24.dp)
+                        )
+                    }
                     IconButton(onClick = { actions.share(row.guid, row.profile) }, Modifier.size(36.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_share_24dp),
@@ -495,7 +512,7 @@ private fun ServerListItem(
                 Text(
                     testResult,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (row.testDelayMillis < 0L) colorPingRed else colorPing,
+                    color = if (isResultError) colorPingRed else colorPing,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
