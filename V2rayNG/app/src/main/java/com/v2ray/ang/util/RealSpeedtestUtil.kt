@@ -33,8 +33,8 @@ import java.util.concurrent.TimeUnit
 
 object RealSpeedtestUtil {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _resultsFlow = MutableStateFlow>(emptyMap())
-    val resultsFlow: StateFlow> = _resultsFlow.asStateFlow()
+    private val _resultsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
+    val resultsFlow: StateFlow<Map<String, String>> = _resultsFlow.asStateFlow()
 
     private const val DL_BYTES = 2_000_000L
     private const val UL_BYTES = 262_144L
@@ -120,14 +120,13 @@ object RealSpeedtestUtil {
 
             val dlFormatted = String.format(java.util.Locale.US, "%.2f", dlMbps)
             updateResult(guid, "DL: $dlFormatted Mbps | Testing UL...")
-            val ulMbps = try {
-                measureUpload(client)
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "RealSpeedtest UL failed for $guid", e)
-                0.0
+            val ulMbps = measureUpload(client)
+            if (ulMbps < 0.0) {
+                updateResult(guid, "DL: $dlFormatted Mbps | UL: Stalled")
+                return
             }
-            val safeUlMbps = if (ulMbps < 0.0) 0.0 else ulMbps
-            val ulFormatted = String.format(java.util.Locale.US, "%.2f", safeUlMbps)
+
+            val ulFormatted = String.format(java.util.Locale.US, "%.2f", ulMbps)
             updateResult(guid, "DL: $dlFormatted Mbps | UL: $ulFormatted Mbps")
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "RealSpeedtest failed for $guid", e)
@@ -170,14 +169,13 @@ object RealSpeedtestUtil {
                 }
             }
             val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-            if (totalRead < 32768L || elapsedSec <= 0.0) return -1.0
+            if (totalRead < 65536L || elapsedSec <= 0.0) return -1.0
             return (totalRead * 8.0) / (elapsedSec * 1_000_000.0)
         }
     }
 
     private fun measureUpload(client: OkHttpClient): Double {
         val chunk = ByteArray(16384) { 0x41 }
-        var writtenBytes = 0L
         val uploadBody = object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
             override fun contentLength(): Long = UL_BYTES
@@ -187,15 +185,14 @@ object RealSpeedtestUtil {
                 while (written < UL_BYTES) {
                     val toWrite = minOf(chunk.size.toLong(), UL_BYTES - written).toInt()
                     sink.write(chunk, 0, toWrite)
+                    sink.flush()
                     written += toWrite
-                    writtenBytes = written
                     val nowNs = System.nanoTime()
                     if ((nowNs - lastProgressNs) / 1_000_000L > STALL_TIMEOUT_MS) {
                         throw IOException("Upload stalled")
                     }
                     lastProgressNs = nowNs
                 }
-                sink.flush()
             }
         }
 
@@ -206,20 +203,11 @@ object RealSpeedtestUtil {
             .build()
 
         val startNs = System.nanoTime()
-        return try {
-            client.newCall(req).execute().use { resp ->
-                val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-                if (writtenBytes <= 0L || elapsedSec <= 0.0) return 0.0
-                if (!resp.isSuccessful && writtenBytes < 32768L) return 0.0
-                (writtenBytes * 8.0) / (elapsedSec * 1_000_000.0)
-            }
-        } catch (e: IOException) {
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return -1.0
             val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-            if (writtenBytes >= 32768L && elapsedSec > 0.0) {
-                (writtenBytes * 8.0) / (elapsedSec * 1_000_000.0)
-            } else {
-                0.0
-            }
+            if (elapsedSec <= 0.0) return -1.0
+            return (UL_BYTES * 8.0) / (elapsedSec * 1_000_000.0)
         }
     }
 }
