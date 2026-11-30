@@ -17,38 +17,23 @@ jobs:
           submodules: 'recursive'
           fetch-depth: '0'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
-
-      - name: Install NDK
+      - name: Locate project directory
         run: |
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
-            --channel=0 \
-            --install "ndk;30.0.16248370"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> $GITHUB_ENV
-          sed -i '10i\    ndkVersion = "30.0.16248370"' ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
-
-      - name: Build libhevtun
-        run: |
-          bash compile-hevtun.sh
-          cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
-
-      - name: Fetch AndroidLibXrayLite tag
-        run: |
-          pushd AndroidLibXrayLite
-          CURRENT_TAG=$(git describe --tags --abbrev=0)
-          echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
-          popd
-
-      - name: Download libv2ray
-        uses: robinraju/release-downloader@v1.13
-        with:
-          repository: '2dust/AndroidLibXrayLite'
-          tag: ${{ env.CURRENT_TAG }}
-          fileName: 'libv2ray.aar'
-          out-file-path: V2rayNG/app/libs/
+          ls -la
+          APP_GRADLE=$(find . -maxdepth 4 -path "*/app/build.gradle.kts" | head -n 1)
+          if [ -z "$APP_GRADLE" ]; then
+            echo "ERROR: app/build.gradle.kts not found!"
+            find . -maxdepth 3
+            exit 1
+          fi
+          APP_DIR=$(dirname "$APP_GRADLE")
+          PROJECT_DIR=$(dirname "$APP_DIR")
+          REPO_ROOT=$(dirname "$PROJECT_DIR")
+          echo "APP_GRADLE=$APP_GRADLE" >> $GITHUB_ENV
+          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "REPO_ROOT=$REPO_ROOT" >> $GITHUB_ENV
+          echo "Detected PROJECT_DIR=$PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -56,15 +41,45 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configure NDK and native libraries
+        run: |
+          NDK_VER=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -n 1)
+          if [ -z "$NDK_VER" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+            NDK_VER="27.2.12479018"
+          fi
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+          if ! grep -q "ndkVersion" "$APP_GRADLE"; then
+            sed -i "10i\\    ndkVersion = \"$NDK_VER\"" "$APP_GRADLE"
+          fi
+
+          if [ -f "$REPO_ROOT/compile-hevtun.sh" ]; then
+            cd "$REPO_ROOT"
+            bash compile-hevtun.sh
+            cp -r "$REPO_ROOT/libs" "$APP_DIR/"
+          fi
+
+      - name: Download libv2ray.aar
+        run: |
+          mkdir -p "$APP_DIR/libs"
+          if [ ! -f "$APP_DIR/libs/libv2ray.aar" ]; then
+            TAG=$(curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+            echo "Downloading AndroidLibXrayLite $TAG..."
+            curl -L -o "$APP_DIR/libs/libv2ray.aar" "https://github.com/2dust/AndroidLibXrayLite/releases/download/${TAG}/libv2ray.aar"
+          fi
+
       - name: Build APK
         run: |
-          cd ${{ github.workspace }}/V2rayNG
+          cd "$PROJECT_DIR"
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          chmod 755 gradlew
+          chmod +x gradlew
           ./gradlew assemblePlaystoreDebug --stacktrace
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: Odin-v2rayNG-APKs
-          path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+          path: ${{ env.APP_DIR }}/build/outputs/apk/playstore/debug/*.apk
