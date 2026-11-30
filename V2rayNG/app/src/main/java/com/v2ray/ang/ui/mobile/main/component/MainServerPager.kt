@@ -449,7 +449,7 @@ private fun ServerListItem(
                 } else {
                     IconButton(onClick = { RealSpeedtestUtil.testSingleAsync(context, row.guid) }, Modifier.size(36.dp)) {
                         Icon(
-                            painterResource(R.drawable.ic_speed_24dp),
+                            painterResource(R.drawable.ic_stopwatch_24dp),
                             stringResource(R.string.acc_real_speedtest),
                             Modifier.size(24.dp)
                         )
