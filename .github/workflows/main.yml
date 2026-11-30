@@ -11,29 +11,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout custom patches
         uses: actions/checkout@v4
         with:
+          path: custom-repo
+
+      - name: Checkout base 2dust/v2rayNG source
+        uses: actions/checkout@v4
+        with:
+          repository: '2dust/v2rayNG'
           submodules: 'recursive'
           fetch-depth: '0'
+          path: base-repo
 
-      - name: Locate project directory
+      - name: Overlay custom files onto base repository
         run: |
-          ls -la
-          APP_GRADLE=$(find . -maxdepth 4 -path "*/app/build.gradle.kts" | head -n 1)
-          if [ -z "$APP_GRADLE" ]; then
-            echo "ERROR: app/build.gradle.kts not found!"
-            find . -maxdepth 3
-            exit 1
-          fi
-          APP_DIR=$(dirname "$APP_GRADLE")
-          PROJECT_DIR=$(dirname "$APP_DIR")
-          REPO_ROOT=$(dirname "$PROJECT_DIR")
-          echo "APP_GRADLE=$APP_GRADLE" >> $GITHUB_ENV
-          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "REPO_ROOT=$REPO_ROOT" >> $GITHUB_ENV
-          echo "Detected PROJECT_DIR=$PROJECT_DIR"
+          cp -rf custom-repo/V2rayNG/* base-repo/V2rayNG/
+          ls -la base-repo/V2rayNG/app/build.gradle.kts
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -44,36 +38,40 @@ jobs:
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
 
-      - name: Configure NDK and native libraries
+      - name: Configure NDK and compile libhevtun
         run: |
-          NDK_VER=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -n 1)
+          NDK_VER=$(ls "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$NDK_VER" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
             NDK_VER="27.2.12479018"
           fi
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+          APP_GRADLE="$GITHUB_WORKSPACE/base-repo/V2rayNG/app/build.gradle.kts"
           if ! grep -q "ndkVersion" "$APP_GRADLE"; then
             sed -i "10i\\    ndkVersion = \"$NDK_VER\"" "$APP_GRADLE"
           fi
 
-          if [ -f "$REPO_ROOT/compile-hevtun.sh" ]; then
-            cd "$REPO_ROOT"
+          if [ -f "$GITHUB_WORKSPACE/base-repo/compile-hevtun.sh" ]; then
+            cd "$GITHUB_WORKSPACE/base-repo"
             bash compile-hevtun.sh
-            cp -r "$REPO_ROOT/libs" "$APP_DIR/"
+            cp -r "$GITHUB_WORKSPACE/base-repo/libs" "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/"
           fi
 
       - name: Download libv2ray.aar
         run: |
-          mkdir -p "$APP_DIR/libs"
-          if [ ! -f "$APP_DIR/libs/libv2ray.aar" ]; then
+          mkdir -p "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/libs"
+          if [ -d "$GITHUB_WORKSPACE/base-repo/AndroidLibXrayLite" ]; then
+            cd "$GITHUB_WORKSPACE/base-repo/AndroidLibXrayLite"
+            TAG=$(git describe --tags --abbrev=0)
+          else
             TAG=$(curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
-            echo "Downloading AndroidLibXrayLite $TAG..."
-            curl -L -o "$APP_DIR/libs/libv2ray.aar" "https://github.com/2dust/AndroidLibXrayLite/releases/download/${TAG}/libv2ray.aar"
           fi
+          echo "Downloading AndroidLibXrayLite $TAG..."
+          curl -L -o "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/libs/libv2ray.aar" "https://github.com/2dust/AndroidLibXrayLite/releases/download/${TAG}/libv2ray.aar"
 
       - name: Build APK
         run: |
-          cd "$PROJECT_DIR"
+          cd "$GITHUB_WORKSPACE/base-repo/V2rayNG"
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           chmod +x gradlew
           ./gradlew assemblePlaystoreDebug --stacktrace
@@ -82,4 +80,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Odin-v2rayNG-APKs
-          path: ${{ env.APP_DIR }}/build/outputs/apk/playstore/debug/*.apk
+          path: base-repo/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
