@@ -47,7 +47,8 @@ jobs:
             yes | "$SDKMANAGER" --install "ndk;27.2.12479018"
             NDK_VER="27.2.12479018"
           fi
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+          export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+          echo "NDK_HOME=$NDK_HOME" >> $GITHUB_ENV
 
           APP_GRADLE="$GITHUB_WORKSPACE/base-repo/V2rayNG/app/build.gradle.kts"
           if ! grep -q "ndkVersion" "$APP_GRADLE"; then
