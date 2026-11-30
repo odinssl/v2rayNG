@@ -35,17 +35,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Configure NDK and compile libhevtun
+      - name: Configure Android SDK, NDK and libhevtun
         run: |
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+
           NDK_VER=$(ls "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$NDK_VER" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+            yes | "$SDKMANAGER" --install "ndk;27.2.12479018"
             NDK_VER="27.2.12479018"
           fi
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+
           APP_GRADLE="$GITHUB_WORKSPACE/base-repo/V2rayNG/app/build.gradle.kts"
           if ! grep -q "ndkVersion" "$APP_GRADLE"; then
             sed -i "10i\\    ndkVersion = \"$NDK_VER\"" "$APP_GRADLE"
