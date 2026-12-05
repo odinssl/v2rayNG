@@ -31,7 +31,9 @@ data class MainUiState(
     val locateTarget: LocateTarget? = null,
     val confirmRemove: Boolean = false,
     val doubleColumnDisplay: Boolean = false,
-    val shareQRCodeBitmap: Bitmap? = null
+    val shareQRCodeBitmap: Bitmap? = null,
+    val expandedGroups: Set<String> = emptySet(),
+    val groupStatusMap: Map<String, String> = emptyMap()
 )
 
 /**
@@ -46,6 +48,10 @@ sealed interface MainAction {
     data object TestRealAllServers : MainAction
     data object TestRealSpeedAllServers : MainAction
     data class TestRealSpeedServer(val guid: String) : MainAction
+    data class ToggleGroupExpand(val groupName: String) : MainAction
+    data class QuickConnectGroup(val groupName: String, val guids: List<String>) : MainAction
+    data class ConnectServer(val guid: String) : MainAction
+    data object DisconnectService : MainAction
     data object CancelTesting : MainAction
     data object RemoveAllServers : MainAction
     data object RemoveDuplicateServers : MainAction
