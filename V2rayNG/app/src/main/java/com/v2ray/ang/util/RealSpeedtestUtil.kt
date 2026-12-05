@@ -7,11 +7,17 @@ import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.core.CoreNativeManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import libv2ray.CoreCallbackHandler
 import libv2ray.Libv2ray
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,6 +36,7 @@ import okio.BufferedSink
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object RealSpeedtestUtil {
@@ -40,8 +48,25 @@ object RealSpeedtestUtil {
     private const val UL_BYTES = 262_144L
     private const val STALL_TIMEOUT_MS = 8000L
 
+    private val dlRegex = Regex("DL:\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+    private val ulRegex = Regex("UL:\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+
     fun updateResult(guid: String, statusText: String) {
         _resultsFlow.update { current -> current + (guid to statusText) }
+    }
+
+    fun isGoodRealSpeedResult(statusText: String?): Boolean {
+        if (statusText.isNullOrBlank()) return false
+        if (statusText.startsWith("FAILED", ignoreCase = true) ||
+            statusText.contains("Stalled", ignoreCase = true) ||
+            statusText.contains("Starting", ignoreCase = true) ||
+            statusText.contains("Testing", ignoreCase = true)
+        ) {
+            return false
+        }
+        val dl = dlRegex.find(statusText)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return false
+        val ul = ulRegex.find(statusText)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return false
+        return dl > 0.0 && ul > 0.0
     }
 
     fun testSingleAsync(context: Context, guid: String) {
@@ -64,14 +89,95 @@ object RealSpeedtestUtil {
         }
     }
 
-    suspend fun runRealSpeedTest(context: Context, guid: String) {
-        updateResult(guid, "Starting core...")
+    suspend fun testGroupFirstWin(
+        context: Context,
+        guids: List<String>,
+        concurrency: Int = 3,
+        timeoutMs: Long = 35_000L
+    ): String? {
+        if (guids.isEmpty()) return null
+        val appContext = context.applicationContext
+        val previousResults = _resultsFlow.value
+        val finishedGuids = ConcurrentHashMap.newKeySet<String>()
+        val winnerDeferred = CompletableDeferred<String?>()
+
+        guids.forEach { updateResult(it, "Testing...") }
+
+        val winner = coroutineScope {
+            val semaphore = Semaphore(concurrency.coerceAtLeast(1))
+            val jobs = guids.map { guid ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        runRealSpeedTest(appContext, guid) { statusText ->
+                            if (isGoodRealSpeedResult(statusText)) {
+                                finishedGuids.add(guid)
+                                winnerDeferred.complete(guid)
+                            } else if (
+                                statusText.startsWith("FAILED", ignoreCase = true) ||
+                                statusText.contains("Stalled", ignoreCase = true)
+                            ) {
+                                finishedGuids.add(guid)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val allWatcher = launch(Dispatchers.IO) {
+                try {
+                    jobs.awaitAll()
+                } finally {
+                    if (!winnerDeferred.isCompleted) {
+                        winnerDeferred.complete(null)
+                    }
+                }
+            }
+
+            val result = withTimeoutOrNull(timeoutMs) {
+                winnerDeferred.await()
+            }
+
+            jobs.forEach { it.cancel() }
+            allWatcher.cancelAndJoin()
+            result
+        }
+
+        _resultsFlow.update { current ->
+            val mutable = current.toMutableMap()
+            guids.forEach { guid ->
+                if (!finishedGuids.contains(guid)) {
+                    val prev = previousResults[guid]
+                    if (prev != null) {
+                        mutable[guid] = prev
+                    } else {
+                        mutable.remove(guid)
+                    }
+                }
+            }
+            mutable
+        }
+
+        return winner
+    }
+
+    suspend fun runRealSpeedTest(
+        context: Context,
+        guid: String,
+        onStatusUpdate: ((String) -> Unit)? = null
+    ) {
+        fun emit(text: String) {
+            updateResult(guid, text)
+            onStatusUpdate?.invoke(text)
+        }
+
+        emit("Starting core...")
         var controller: libv2ray.CoreController? = null
         try {
+            currentCoroutineContext().ensureActive()
             CoreNativeManager.initCoreEnv(context)
             val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
             if (!configResult.status || configResult.content.isBlank()) {
-                updateResult(guid, "FAILED: Invalid config")
+                emit("FAILED: Invalid config")
                 return
             }
 
@@ -111,27 +217,31 @@ object RealSpeedtestUtil {
                 .retryOnConnectionFailure(false)
                 .build()
 
-            updateResult(guid, "Testing DL...")
+            currentCoroutineContext().ensureActive()
+            emit("Testing DL...")
             val dlMbps = measureDownload(client)
             if (dlMbps < 0.0) {
-                updateResult(guid, "FAILED: DL Stalled/Timeout")
+                emit("FAILED: DL Stalled/Timeout")
                 return
             }
 
+            currentCoroutineContext().ensureActive()
             val dlFormatted = String.format(java.util.Locale.US, "%.2f", dlMbps)
-            updateResult(guid, "DL: $dlFormatted Mbps | Testing UL...")
+            emit("DL: $dlFormatted Mbps | Testing UL...")
             val ulMbps = measureUpload(client)
             if (ulMbps < 0.0) {
-                updateResult(guid, "DL: $dlFormatted Mbps | UL: Stalled")
+                emit("FAILED: UL Stalled")
                 return
             }
 
             val ulFormatted = String.format(java.util.Locale.US, "%.2f", ulMbps)
-            updateResult(guid, "DL: $dlFormatted Mbps | UL: $ulFormatted Mbps")
+            emit("DL: $dlFormatted Mbps | UL: $ulFormatted Mbps")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "RealSpeedtest failed for $guid", e)
             val msg = e.message?.take(28) ?: "Connection error"
-            updateResult(guid, "FAILED: $msg")
+            emit("FAILED: $msg")
         } finally {
             try {
                 if (controller?.isRunning == true) {
