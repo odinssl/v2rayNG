@@ -128,6 +128,9 @@ open class MainActivity : HelperBaseComponentActivity() {
                 finishAndRemoveTask()
             }
             is MainAction.SelectServer -> setSelectServer(action.guid)
+            is MainAction.ConnectServer -> connectServer(action.guid)
+            is MainAction.QuickConnectGroup -> quickConnectGroup(action.groupName, action.guids)
+            MainAction.DisconnectService -> disconnectService()
             is MainAction.EditServer -> editServer(action.guid, action.profile)
             else -> mainViewModel.onAction(action)
         }
@@ -263,6 +266,29 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (guid != selected) {
             mainViewModel.updateSelectedGuid(guid)
             LauncherManager.restartService(this)
+        }
+    }
+
+    private fun connectServer(guid: String) {
+        val selected = mainViewModel.uiState.value.selectedGuid
+        if (guid != selected) {
+            mainViewModel.updateSelectedGuid(guid)
+        }
+        if (mainViewModel.uiState.value.isRunning) {
+            LauncherManager.restartService(this)
+        } else {
+            requestServiceStart()
+        }
+    }
+
+    private fun disconnectService() {
+        mainViewModel.clearGroupStatuses()
+        LauncherManager.stopService(this)
+    }
+
+    private fun quickConnectGroup(groupName: String, guids: List<String>) {
+        mainViewModel.quickConnectGroup(groupName, guids) { winningGuid ->
+            connectServer(winningGuid)
         }
     }
 
