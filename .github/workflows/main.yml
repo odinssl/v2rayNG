@@ -37,6 +37,7 @@ jobs:
       - name: Overlay custom files onto base repository
         run: |
           cp -rf custom-repo/V2rayNG/* base-repo/V2rayNG/
+          find "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv" -name "*.kt" -exec sed -i 's/private fun TvDialogButton/internal fun TvDialogButton/g' {} +
           ls -la base-repo/V2rayNG/app/build.gradle.kts
 
       - name: Setup Java
@@ -44,6 +45,12 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Restore persistent debug keystore
+        if: ${{ secrets.DEBUG_KEYSTORE_BASE64 != '' }}
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
 
       - name: Configure Android SDK, NDK and libhevtun
         run: |
