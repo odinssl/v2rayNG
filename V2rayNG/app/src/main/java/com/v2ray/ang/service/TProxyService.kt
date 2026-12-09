@@ -35,8 +35,15 @@ class TProxyService(
         @Suppress("FunctionName")
         private external fun TProxyGetStats(): LongArray?
 
+        private var isNativeLoaded = false
+
         init {
-            System.loadLibrary("hev-socks5-tunnel")
+            try {
+                System.loadLibrary("hev-socks5-tunnel")
+                isNativeLoaded = true
+            } catch (e: UnsatisfiedLinkError) {
+                LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel native library not available: ${e.message}")
+            }
         }
     }
 
@@ -45,6 +52,10 @@ class TProxyService(
      */
     override fun startTun2Socks() {
 //        LogUtil.i(AppConfig.TAG, "Starting HevSocks5Tunnel via JNI")
+        if (!isNativeLoaded) {
+            LogUtil.w(AppConfig.TAG, "HevSocks5Tunnel native library unavailable; skipping start")
+            return
+        }
 
         val configContent = buildConfig()
         val configFile = File(context.filesDir, "hev-socks5-tunnel.yaml").apply {
@@ -56,7 +67,7 @@ class TProxyService(
         try {
 //            LogUtil.i(AppConfig.TAG, "TProxyStartService...")
             TProxyStartService(configFile.absolutePath, vpnInterface.fd)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel exception: ${e.message}")
         }
     }
@@ -105,10 +116,11 @@ class TProxyService(
      * Stops the tun2socks process
      */
     override fun stopTun2Socks() {
+        if (!isNativeLoaded) return
         try {
             LogUtil.i(AppConfig.TAG, "TProxyStopService...")
             TProxyStopService()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             LogUtil.e(AppConfig.TAG, "Failed to stop hev-socks5-tunnel", e)
         }
     }
