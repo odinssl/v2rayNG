@@ -31,9 +31,12 @@ jobs:
 
       - name: Overlay custom files onto base repository
         run: |
-          cp -rf custom-repo/V2rayNG/* base-repo/V2rayNG/
+          rm -rf "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/java" \
+                 "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/res" \
+                 "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/test/java"
+          cp -rf "$GITHUB_WORKSPACE/custom-repo/V2rayNG/." "$GITHUB_WORKSPACE/base-repo/V2rayNG/"
           find "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv" -name "*.kt" -exec sed -i 's/private fun TvDialogButton/internal fun TvDialogButton/g' {} +
-          ls -la base-repo/V2rayNG/app/build.gradle.kts
+          ls -la "$GITHUB_WORKSPACE/base-repo/V2rayNG/app/build.gradle.kts"
 
       - name: Setup Java
         uses: actions/setup-java@v4
