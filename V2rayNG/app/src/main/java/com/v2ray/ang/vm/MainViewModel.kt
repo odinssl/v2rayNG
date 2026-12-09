@@ -210,7 +210,6 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
-    private var quickConnectJob: Job? = null
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -389,7 +388,6 @@ class MainViewModel(
                 RealSpeedtestUtil.testBatchAsync(app, guids)
             }
             is MainAction.TestRealSpeedServer -> RealSpeedtestUtil.testSingleAsync(app, action.guid)
-            is MainAction.ToggleGroupExpand -> toggleGroupExpand(action.groupName)
             MainAction.CancelTesting -> cancelAllPing()
             MainAction.RemoveAllServers -> removeAllServerAsync()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
@@ -422,9 +420,7 @@ class MainViewModel(
 
             MainAction.Exit,
             MainAction.ToggleService,
-            MainAction.DisconnectService,
             is MainAction.ConnectServer,
-            is MainAction.QuickConnectGroup,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportConfigLocal,
@@ -1043,60 +1039,6 @@ class MainViewModel(
     }
 
     // ---------- Running state ----------
-    fun toggleGroupExpand(groupName: String) {
-        _uiState.update { state ->
-            val updated = state.expandedGroups.toMutableSet()
-            if (!updated.add(groupName)) {
-                updated.remove(groupName)
-            }
-            state.copy(expandedGroups = updated)
-        }
-    }
-
-    fun clearGroupStatuses() {
-        quickConnectJob?.cancel()
-        _uiState.update { it.copy(groupStatusMap = emptyMap()) }
-    }
-
-    fun quickConnectGroup(
-        groupName: String,
-        guids: List<String>,
-        onWinnerFound: (String) -> Unit
-    ) {
-        if (guids.isEmpty()) return
-        quickConnectJob?.cancel()
-        quickConnectJob = viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(groupStatusMap = state.groupStatusMap + (groupName to "Testing..."))
-            }
-
-            val winnerGuid = RealSpeedtestUtil.testGroupFirstWin(
-                context = app,
-                guids = guids,
-                concurrency = minOf(guids.size, 3)
-            )
-
-            if (winnerGuid == null) {
-                _uiState.update { state ->
-                    state.copy(groupStatusMap = state.groupStatusMap + (groupName to "No working config"))
-                }
-                toastError("No working config found in $groupName")
-                return@launch
-            }
-
-            val winnerRemarks = currentServers()
-                .firstOrNull { it.guid == winnerGuid }
-                ?.profile?.remarks
-                ?: decodeServerConfig(winnerGuid)?.remarks
-                ?: ""
-
-            _uiState.update { state ->
-                state.copy(groupStatusMap = mapOf(groupName to "Connected to $winnerRemarks"))
-            }
-            onWinnerFound(winnerGuid)
-        }
-    }
-
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         _uiState.update { state ->

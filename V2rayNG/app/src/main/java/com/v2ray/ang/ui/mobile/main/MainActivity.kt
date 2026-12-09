@@ -129,8 +129,6 @@ open class MainActivity : HelperBaseComponentActivity() {
             }
             is MainAction.SelectServer -> setSelectServer(action.guid)
             is MainAction.ConnectServer -> connectServer(action.guid)
-            is MainAction.QuickConnectGroup -> quickConnectGroup(action.groupName, action.guids)
-            MainAction.DisconnectService -> disconnectService()
             is MainAction.EditServer -> editServer(action.guid, action.profile)
             else -> mainViewModel.onAction(action)
         }
@@ -278,17 +276,6 @@ open class MainActivity : HelperBaseComponentActivity() {
             LauncherManager.restartService(this)
         } else {
             requestServiceStart()
-        }
-    }
-
-    private fun disconnectService() {
-        mainViewModel.clearGroupStatuses()
-        LauncherManager.stopService(this)
-    }
-
-    private fun quickConnectGroup(groupName: String, guids: List<String>) {
-        mainViewModel.quickConnectGroup(groupName, guids) { winningGuid ->
-            connectServer(winningGuid)
         }
     }
 

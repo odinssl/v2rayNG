@@ -8,11 +8,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.v2ray.ang.odin"
+        applicationId = "com.v2ray.ang.bert"
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "2.4.3-odin.1"
+        versionName = "2.4.3-bert.1"
     }
 
     signingConfigs {

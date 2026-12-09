@@ -459,7 +459,7 @@ object Utils {
      * @return True if the package is Xray, false otherwise.
      */
     fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.v2ray.ang") ||
-            BuildConfig.APPLICATION_ID.startsWith("com.odin.v2rayng")
+            BuildConfig.APPLICATION_ID.startsWith("com.bert.v2rayng")
 
     /**
      * Check if an IPv4 address is within an IPv4 CIDR range

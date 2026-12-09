@@ -1,17 +1,12 @@
-name: Build Odin APK
+name: Build BERT APK
 
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag (e.g. v2.4.3-odin.1)'
+        description: 'Release tag (e.g. v2.4.3-bert.1)'
         required: true
-        default: 'v2.4.3-odin.1'
-  push:
-    branches:
-      - master
-    tags:
-      - 'v*'
+        default: 'v2.4.3-bert.1'
 
 permissions:
   contents: write
@@ -72,9 +67,9 @@ jobs:
           if ! grep -q "ndkVersion" "$APP_GRADLE"; then
             sed -i "10i\\    ndkVersion = \"$NDK_VER\"" "$APP_GRADLE"
           fi
-          sed -i 's/applicationId = "com.v2ray.ang"/applicationId = "com.v2ray.ang.odin"/g' "$APP_GRADLE"
+          sed -i 's/applicationId = "com.v2ray.ang"/applicationId = "com.v2ray.ang.bert"/g' "$APP_GRADLE"
           STRINGS_FILE="$GITHUB_WORKSPACE/base-repo/V2rayNG/app/src/main/res/values/strings.xml"
-          sed -i 's/<string name="app_name">v2rayNG<\/string>/<string name="app_name">Odin v2rayNG<\/string>/g' "$STRINGS_FILE"
+          sed -i 's/<string name="app_name">v2rayNG<\/string>/<string name="app_name">BERT v2rayNG<\/string>/g' "$STRINGS_FILE"
           if [ -f "$GITHUB_WORKSPACE/base-repo/compile-hevtun.sh" ]; then
             cd "$GITHUB_WORKSPACE/base-repo"
             bash compile-hevtun.sh
@@ -102,15 +97,14 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Odin-v2rayNG-APKs
+          name: BERT-v2rayNG-APKs
           path: base-repo/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
 
       - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'push' && github.ref_name || inputs.tag_name }}
-          name: Odin v2rayNG (${{ github.event_name == 'push' && github.ref_name || inputs.tag_name }})
+          tag_name: ${{ inputs.tag_name }}
+          name: BERT v2rayNG (${{ inputs.tag_name }})
           files: base-repo/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
           draft: false
           prerelease: false

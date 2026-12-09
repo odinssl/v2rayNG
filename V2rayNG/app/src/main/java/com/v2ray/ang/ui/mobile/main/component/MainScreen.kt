@@ -237,19 +237,11 @@ fun MainScreen(
                             groupId = group.id,
                             mainViewModel = mainViewModel,
                             selectedGuid = selectedGuid,
-                            isRunning = isRunning,
-                            expandedGroups = uiState.expandedGroups,
-                            groupStatusMap = uiState.groupStatusMap,
                             locateTarget = uiState.locateTarget,
                             doubleColumnDisplay = doubleColumnDisplay,
                             searchQuery = searchQuery,
                             onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
                             onConnectServer = { guid -> onAction(MainAction.ConnectServer(guid)) },
-                            onToggleGroupExpand = { groupName -> onAction(MainAction.ToggleGroupExpand(groupName)) },
-                            onQuickConnectGroup = { groupName, guids ->
-                                onAction(MainAction.QuickConnectGroup(groupName, guids))
-                            },
-                            onDisconnect = { onAction(MainAction.DisconnectService) },
                             onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
                             onShareServer = { guid, profile ->
                                 shareTarget = Triple(guid, profile, false)

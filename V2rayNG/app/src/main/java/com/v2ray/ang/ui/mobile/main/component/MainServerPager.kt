@@ -1,8 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,16 +23,13 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,30 +71,6 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
-
-private val GROUP_SUFFIX_REGEX = Regex("^(.*?)\\s+C\\d+\\b.*$")
-
-internal fun extractServerGroupName(remarks: String?): String {
-    val clean = remarks?.trim().orEmpty()
-    if (clean.isEmpty()) return "Other"
-    val match = GROUP_SUFFIX_REGEX.find(clean)
-    if (match != null) {
-        val prefix = match.groupValues[1].trim()
-        if (prefix.isNotEmpty()) return prefix
-    }
-    return clean.split(Regex("\\s+"), limit = 2).firstOrNull()?.takeIf { it.isNotEmpty() } ?: "Other"
-}
-
-internal fun isNoticeRow(row: ServerRowUiModel): Boolean =
-    row.profile.server?.trim() == "1111"
-
-internal data class ServerCategoryGroup(
-    val groupName: String,
-    val rows: List<ServerRowUiModel>,
-    val isExpanded: Boolean,
-    val isActive: Boolean,
-    val statusText: String,
-)
 
 internal data class ServerRowUiModel(
     val guid: String,
@@ -176,17 +146,11 @@ fun GroupPagerPage(
     groupId: String,
     mainViewModel: MainViewModel,
     selectedGuid: String?,
-    isRunning: Boolean,
-    expandedGroups: Set<String>,
-    groupStatusMap: Map<String, String>,
     locateTarget: LocateTarget?,
     doubleColumnDisplay: Boolean,
     searchQuery: String,
     onSelectServer: (String) -> Unit,
     onConnectServer: (String) -> Unit,
-    onToggleGroupExpand: (String) -> Unit,
-    onQuickConnectGroup: (String, List<String>) -> Unit,
-    onDisconnect: () -> Unit,
     onEditServer: (String, ProfileItem) -> Unit,
     onShareServer: (String, ProfileItem) -> Unit,
     onMoreServer: (String, ProfileItem) -> Unit,
@@ -220,16 +184,10 @@ fun GroupPagerPage(
     ServerListPage(
         rows = groupState.rows,
         selectedGuid = selectedGuid,
-        isRunning = isRunning,
-        expandedGroups = expandedGroups,
-        groupStatusMap = groupStatusMap,
         locateTarget = groupLocateTarget,
         canReorder = canReorder,
         doubleColumnDisplay = doubleColumnDisplay,
         actions = actions,
-        onToggleGroupExpand = onToggleGroupExpand,
-        onQuickConnectGroup = onQuickConnectGroup,
-        onDisconnect = onDisconnect,
         onLocateHandled = { groupLocateTarget?.let { mainViewModel.onAction(MainAction.LocateHandled(it)) } },
         onMoveServer = { from, to ->
             mainViewModel.onAction(MainAction.MoveServer(groupId, from, to))
@@ -251,16 +209,10 @@ private class ServerRowActions(
 private fun ServerListPage(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
-    isRunning: Boolean,
-    expandedGroups: Set<String>,
-    groupStatusMap: Map<String, String>,
     locateTarget: LocateTarget?,
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions,
-    onToggleGroupExpand: (String) -> Unit,
-    onQuickConnectGroup: (String, List<String>) -> Unit,
-    onDisconnect: () -> Unit,
     onLocateHandled: () -> Unit,
     onMoveServer: (String, String) -> Unit,
     contentPadding: PaddingValues
@@ -272,14 +224,13 @@ private fun ServerListPage(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     if (doubleColumnDisplay) {
-        val serverRows = remember(rows) { rows.filterNot(::isNoticeRow) }
         val reorderableGridState = if (canReorder) {
             rememberReorderableLazyGridState(gridState) { from, to ->
                 move(from.key, to.key)
             }
         } else null
 
-        LocateTargetEffect(locateTarget, serverRows, gridState, onLocateHandled)
+        LocateTargetEffect(locateTarget, rows, gridState, onLocateHandled)
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -289,7 +240,7 @@ private fun ServerListPage(
                 .verticalScrollbar(gridState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = serverRows, key = { _, item -> item.guid }) { _, row ->
+            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
                 val content: @Composable () -> Unit = {
                     ServerItemColumn(
                         row = row,
@@ -314,27 +265,13 @@ private fun ServerListPage(
             }
         }
     } else {
-        val notices = remember(rows) { rows.filter(::isNoticeRow) }
-        val serverRows = remember(rows) { rows.filterNot(::isNoticeRow) }
-        val categories = remember(serverRows, expandedGroups, groupStatusMap, selectedGuid, isRunning) {
-            val grouped = linkedMapOf<String, MutableList<ServerRowUiModel>>()
-            serverRows.forEach { row ->
-                val groupName = extractServerGroupName(row.remarks)
-                grouped.getOrPut(groupName) { mutableListOf() }.add(row)
+        val reorderableListState = if (canReorder) {
+            rememberReorderableLazyListState(listState) { from, to ->
+                move(from.key, to.key)
             }
-            grouped.map { (groupName, groupRows) ->
-                val containsSelected = selectedGuid != null && groupRows.any { it.guid == selectedGuid }
-                val statusText = groupStatusMap[groupName].orEmpty()
-                val isActive = (isRunning && containsSelected) || statusText.startsWith("Connected")
-                ServerCategoryGroup(
-                    groupName = groupName,
-                    rows = groupRows,
-                    isExpanded = expandedGroups.contains(groupName),
-                    isActive = isActive,
-                    statusText = statusText
-                )
-            }
-        }
+        } else null
+
+        LocateTargetEffect(locateTarget, rows, listState, onLocateHandled)
 
         LazyColumn(
             state = listState,
@@ -343,31 +280,9 @@ private fun ServerListPage(
                 .verticalScrollbar(listState),
             contentPadding = contentPadding
         ) {
-            items(items = notices, key = { "notice_${it.guid}" }) { notice ->
-                NoticeBannerCard(notice = notice)
-            }
-
-            categories.forEach { category ->
-                item(key = "header_${category.groupName}") {
-                    CategoryHeaderRow(
-                        category = category,
-                        onToggleExpand = { onToggleGroupExpand(category.groupName) },
-                        onQuickConnect = {
-                            onQuickConnectGroup(
-                                category.groupName,
-                                category.rows.map { it.guid }
-                            )
-                        },
-                        onDisconnect = onDisconnect
-                    )
-                    ItemDivider()
-                }
-
-                if (category.isExpanded) {
-                    itemsIndexed(
-                        items = category.rows,
-                        key = { _, item -> item.guid }
-                    ) { _, row ->
+            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
+                val content: @Composable () -> Unit = {
+                    Column {
                         ServerItemRow(
                             row = row,
                             isSelected = row.guid == selectedGuid,
@@ -376,152 +291,21 @@ private fun ServerListPage(
                         ItemDivider()
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoticeBannerCard(notice: ServerRowUiModel) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(10.dp)
-            ),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-    ) {
-        Text(
-            text = notice.remarks,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun CategoryHeaderRow(
-    category: ServerCategoryGroup,
-    onToggleExpand: () -> Unit,
-    onQuickConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (category.isExpanded) 0f else -90f,
-        label = "categoryChevron"
-    )
-    val isTesting = category.statusText == "Testing..."
-    val isError = category.statusText == "No working config"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .background(
-                if (category.isActive) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                if (canReorder && reorderableListState != null) {
+                    ReorderableItem(
+                        reorderableListState,
+                        key = row.guid
+                    ) { isDragging ->
+                        ReorderableListItem(
+                            scope = this,
+                            isDragging = isDragging
+                        ) { content() }
+                    }
                 } else {
-                    MaterialTheme.colorScheme.surface
-                }
-            )
-            .clickable { onToggleExpand() },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .width(10.dp)
-                .fillMaxHeight()
-        ) {
-            if (category.isActive) {
-                Row {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .padding(vertical = 8.dp)
-                            .background(colorPing)
-                    )
+                    content()
                 }
             }
         }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = category.groupName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "${category.rows.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (category.statusText.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = category.statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when {
-                        isError -> colorPingRed
-                        isTesting -> MaterialTheme.colorScheme.primary
-                        else -> colorPing
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        IconButton(onClick = onQuickConnect, modifier = Modifier.size(38.dp)) {
-            Icon(
-                painterResource(R.drawable.ic_play_24dp),
-                contentDescription = "Quick Connect",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        IconButton(onClick = onDisconnect, modifier = Modifier.size(38.dp)) {
-            Icon(
-                painterResource(R.drawable.ic_stop_24dp),
-                contentDescription = "Disconnect",
-                tint = colorPingRed,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        Icon(
-            painter = painterResource(R.drawable.ic_expand_more_24dp),
-            contentDescription = if (category.isExpanded) "Collapse" else "Expand",
-            modifier = Modifier
-                .padding(end = 10.dp)
-                .size(22.dp)
-                .rotate(chevronRotation),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

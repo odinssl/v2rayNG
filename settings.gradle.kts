@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Odin v2rayNG"
+rootProject.name = "BERT v2rayNG"
 include(":app")
